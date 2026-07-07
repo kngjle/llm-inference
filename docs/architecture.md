@@ -1,0 +1,113 @@
+# Architecture
+
+## 전체 흐름
+
+```
+User Input
+    │
+    ▼
+┌──────────────────┐
+│      CLI         │  cli.py: 명령행 인자 처리
+│  (argparse)      │  --model, --prompt, --temperature, --top-k, --top-p
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│    Tokenizer     │  tokenizer.py: 텍스트 ↔ token ID 변환 (tiktoken)
+│  encode / decode │
+└────────┬─────────┘
+         │ tokens
+         ▼
+┌──────────────────┐
+│  Model Forward   │  model.py: GPT-2 forward pass
+│  (nn.Module)     │  Embedding → 12×Block → LN_f → LM Head
+└────────┬─────────┘
+         │ logits
+         ▼
+┌──────────────────┐
+│    Sampler       │  sampler.py: 다음 토큰 선택
+│ greedy/top-k/p   │  greedy, top-k, top-p + temperature
+└────────┬─────────┘
+         │ next token
+         ▼
+    ┌─────────┐
+    │ EOS?    │ ← 반복 (autoregressive loop)
+    └────┬────┘
+         ▼
+┌──────────────────┐
+│  Detokenizer     │  tokenizer.py: token IDs → 텍스트
+└──────────────────┘
+
+         ▼
+    Output Text
+```
+
+## 컴포넌트
+
+### cli.py
+명령행 인자를 파싱하고 엔진을 실행합니다. `--model`로 모델을 선택하면 `hub/config.py`에서 `config.json`을 로드하여 모델 설정을 자동으로 구성합니다.
+
+### model.py
+GPT-2 아키텍처를 PyTorch로 직접 구현합니다. 모든 레이어(CausalSelfAttention, MLP, TransformerBlock, GPT2Model)는 `nn.Module`을 상속받아 구현되어 있으며, HuggingFace `transformers`에 의존하지 않습니다.
+
+### weight_loader.py
+HuggingFace Hub에서 `model.safetensors`를 다운로드하여 모델 파라미터에 로드합니다. HF GPT-2의 Conv1D 가중치 포맷을 PyTorch `nn.Linear` 포맷으로 변환합니다.
+
+### tokenizer.py
+OpenAI `tiktoken`을 사용한 BPE(Byte Pair Encoding) 토크나이저. 텍스트를 token ID로 인코딩하고, token ID를 텍스트로 디코딩합니다.
+
+### generate.py
+자동회귀 생성 루프. 모델의 `forward`를 반복 호출하며, 매 스텝마다 이전 토큰들을 입력으로 사용하여 다음 토큰을 예측합니다. 입력 길이가 `n_positions`을 초과하면 앞부분을 자릅니다.
+
+### sampler.py
+다음 토큰을 선택하는 샘플링 전략을 제공합니다:
+- **Greedy**: 가장 확률이 높은 토큰 선택
+- **Top-k**: 확률 상위 k개 중에서 샘플링
+- **Top-p (nucleus)**: 누적 확률이 p에 도달하는 최소 토큰 집합에서 샘플링
+
+### hub/config.py
+HuggingFace Hub에서 `config.json`을 다운로드하고 파싱합니다. `model_type`, `architectures` 등의 필드를 추출하여 모델 설정에 사용합니다.
+
+## 데이터 흐름
+
+### 1. 모델 로딩
+
+```
+CLI → repo_id 결정
+    → hub/config.py: config.json 다운로드
+    → GPTConfig.from_hf_config(config_dict)
+    → GPT2Model(config) 생성
+    → weight_loader: model.safetensors 다운로드
+    → 모델 파라미터에 가중치 로딩
+```
+
+### 2. 텍스트 생성
+
+```
+입력: "Hello world"
+  → tokenizer.encode → [15496, 995]
+  → model.forward([15496, 995]) → logits
+  → sampler(logits) → next_token
+  → [15496, 995, next_token] (반복)
+  → tokenizer.decode → "Hello world, I am..."
+```
+
+## 의존성
+
+| 패키지 | 용도 | 대안 |
+|---|---|---|
+| `torch` | 텐서 연산, nn.Module | numpy (순수 NumPy 구현 가능) |
+| `safetensors` | 가중치 파일 로딩 | pickle (보안 위험) |
+| `huggingface_hub` | HF Hub 모델 다운로드 | 직접 HTTP 요청 |
+| `tiktoken` | BPE 토크나이저 | 직접 BPE 구현 |
+
+## 확장 설계 (예정)
+
+모델 레지스트리 기반으로 확장하여 LLaMA, Mistral 등 다양한 아키텍처를 지원할 예정입니다:
+
+```
+models/
+├── registry.py    # 아키텍처명 → 모델 클래스 매핑
+├── gpt2.py        # GPT-2 아키텍처
+└── llama.py       # LLaMA 아키텍처 (예정)
+```
