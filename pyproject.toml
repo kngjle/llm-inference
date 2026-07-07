@@ -1,0 +1,28 @@
+[project]
+name = "llm-inference"
+version = "0.1.0"
+description = "LLM inference engine from scratch"
+readme = "README.md"
+authors = [
+    { name = "kjlee", email = "kngjle@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "huggingface-hub>=1.22.0",
+    "safetensors>=0.8.0",
+    "tiktoken>=0.13.0",
+    "torch>=2.12.1",
+]
+
+[project.scripts]
+llm-inference = "llm_inference:main"
+
+[build-system]
+requires = ["uv_build>=0.11.16,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.15.20",
+]
