@@ -1,0 +1,17 @@
+{
+  "model": "gpt2",
+  "prompts": [
+    "The capital of France is",
+    "Once upon a time",
+    "The meaning of life is",
+    "In the beginning",
+    "Hello, how are"
+  ],
+  "outputs": [
+    "The capital of France is the capital of the French Republic, and the capital of the French Republic is the capital of the French Republic.\n\nThe French Republic is the capital of the French Republic.\n\nThe French Republic is the capital of the French Republic.\n\n",
+    "Once upon a time, the world was a place of great beauty and great danger. The world was a place of great danger, and the world was a place of great danger. The world was a place of great danger, and the world was a place of great danger",
+    "The meaning of life is not the same as the meaning of death.\n\nThe meaning of life is not the same as the meaning of death.\n\nThe meaning of life is not the same as the meaning of death.\n\nThe meaning of life is not the",
+    "In the beginning, the only way to get a good deal on a car is to buy one. But now, with the advent of the Internet, it's possible to get a car with a lot of features.\n\nThe first thing you need to know about",
+    "Hello, how are you doing?\n\nI'm doing fine. I'm doing fine. I'm doing fine. I'm doing fine. I'm doing fine. I'm doing fine. I'm doing fine. I'm doing fine. I'm doing fine."
+  ]
+}

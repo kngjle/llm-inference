@@ -1,0 +1,49 @@
+import argparse
+import json
+
+from eval.correctness import eval_correctness
+from eval.performance import eval_performance
+from eval.efficiency import eval_efficiency
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="LLM inference engine evaluation"
+    )
+    parser.add_argument("--model", default="gpt2")
+    parser.add_argument("--update-golden", action="store_true",
+                        help="Update golden outputs for correctness")
+    parser.add_argument("--max-tokens", type=int, default=50)
+    args = parser.parse_args()
+
+    result = {"model": args.model}
+
+    print(f"\n═══ Evaluation: {args.model} ═══════════════════\n")
+
+    correctness = eval_correctness(args.model, update_golden=args.update_golden)
+    result["correctness"] = correctness
+    if "error" in correctness:
+        print(f"  correctness  {correctness['error']}")
+    elif "action" in correctness:
+        print(f"  correctness  golden updated ({correctness['num_prompts']} prompts)")
+    else:
+        rate = correctness["match_rate"]
+        m = correctness["matches"]
+        t = correctness["total"]
+        print(f"  correctness  {m}/{t} ({rate:.0%})")
+
+    performance = eval_performance(args.model, max_tokens=args.max_tokens)
+    result["performance"] = performance
+    print(f"  performance  {performance['tokens_per_sec_avg']:.1f} tok/s"
+          f" (max_tokens={args.max_tokens}, {performance['num_runs']} runs)")
+
+    efficiency = eval_efficiency(args.model)
+    result["efficiency"] = efficiency
+    print(f"  efficiency   {efficiency['peak_memory_mb']:.1f} MB peak")
+
+    print(f"\n═══ JSON ────────────────────────────────────")
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
