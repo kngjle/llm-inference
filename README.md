@@ -13,6 +13,8 @@ uv sync
 
 ## 사용법
 
+### CLI
+
 ```bash
 # GPT-2 Small (기본)
 uv run python -m llm_inference --prompt "Once upon a time" --max-tokens 50 --top-p 0.9
@@ -23,6 +25,19 @@ uv run python -m llm_inference --model gpt2-medium --prompt "Hello" --max-tokens
 # Sampling 옵션
 uv run python -m llm_inference --prompt "Hello" --temperature 0.8 --top-p 0.9
 uv run python -m llm_inference --prompt "Hello" --temperature 0.7 --top-k 40
+```
+
+### Python API
+
+```python
+from llm_inference.llm import LLM
+
+llm = LLM("gpt2")
+output = llm.generate("Once upon a time", max_tokens=50, top_p=0.9)
+print(output)
+
+# 또는 __call__ 사용
+output = llm("Hello", max_tokens=100, temperature=0.8)
 ```
 
 ### 주요 옵션
@@ -50,10 +65,10 @@ uv run python -m llm_inference --prompt "Hello" --temperature 0.7 --top-k 40
 ```
 src/llm_inference/
 ├── cli.py               # 명령행 인터페이스
+├── llm.py               # 고수준 API (LLM 클래스)
 ├── model.py             # GPT-2 모델 구현
 ├── weight_loader.py     # HuggingFace → 텐서 가중치 로딩
 ├── tokenizer.py         # tiktoken 기반 BPE 토크나이저
-├── generate.py          # 자동회귀 생성 루프
 ├── sampler.py           # 샘플링 전략 (greedy, top-k, top-p)
 └── hub/
     └── config.py        # config.json 다운로드 및 파싱

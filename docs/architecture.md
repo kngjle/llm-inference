@@ -12,40 +12,46 @@ User Input
 └────────┬─────────┘
          │
          ▼
-┌──────────────────┐
-│    Tokenizer     │  tokenizer.py: 텍스트 ↔ token ID 변환 (tiktoken)
-│  encode / decode │
-└────────┬─────────┘
-         │ tokens
-         ▼
-┌──────────────────┐
-│  Model Forward   │  model.py: GPT-2 forward pass
-│  (nn.Module)     │  Embedding → 12×Block → LN_f → LM Head
-└────────┬─────────┘
-         │ logits
-         ▼
-┌──────────────────┐
-│    Sampler       │  sampler.py: 다음 토큰 선택
-│ greedy/top-k/p   │  greedy, top-k, top-p + temperature
-└────────┬─────────┘
-         │ next token
-         ▼
-    ┌─────────┐
-    │ EOS?    │ ← 반복 (autoregressive loop)
-    └────┬────┘
-         ▼
-┌──────────────────┐
-│  Detokenizer     │  tokenizer.py: token IDs → 텍스트
-└──────────────────┘
-
-         ▼
-    Output Text
+┌─────────────────────────────────────┐
+│           LLM class                 │  llm.py: 고수준 API
+│  config 로드 → 모델 생성 →           │
+│  가중치 로드 → 토크나이저 생성        │
+│  → generate() ← autoregressive loop │
+└────────┬────────────────────────────┘
+         │
+    ┌────┴────┐
+    │         │
+    ▼         ▼
+┌──────────┐ ┌──────────────────┐
+│ Tokenizer│ │  Model Forward   │  model.py: GPT-2 forward pass
+│(최초 1회)│ │  (nn.Module)     │  Embedding → 12×Block → LN_f → LM Head
+└──────────┘ └────────┬─────────┘
+                      │ logits
+                      ▼
+              ┌──────────────────┐
+              │    Sampler       │  sampler.py: 다음 토큰 선택
+              │ greedy/top-k/p   │  greedy, top-k, top-p + temperature
+              └────────┬─────────┘
+                       │ next token
+                       ▼
+                   ┌─────────┐
+                   │ EOS?    │ ← 반복 (autoregressive loop in LLM.generate)
+                   └────┬────┘
+                        ▼
+              ┌──────────────────┐
+              │   Detokenizer    │  tokenizer.py: token IDs → 텍스트
+              └──────────────────┘
+                        ▼
+                   Output Text
 ```
 
 ## 컴포넌트
 
+### llm.py
+고수준 API인 `LLM` 클래스를 제공합니다. 내부에서 config 로드, 모델 생성, 가중치 로드, 토크나이저 생성을 한 번에 처리하고 `generate()` 메서드로 자동회귀 생성 루프를 실행합니다. CLI와 Python API 모두 이 클래스를 통해 엔진을 사용합니다.
+
 ### cli.py
-명령행 인자를 파싱하고 엔진을 실행합니다. `--model`로 모델을 선택하면 `hub/config.py`에서 `config.json`을 로드하여 모델 설정을 자동으로 구성합니다.
+명령행 인자를 파싱하고 `LLM` 클래스를 통해 엔진을 실행합니다.
 
 ### model.py
 GPT-2 아키텍처를 PyTorch로 직접 구현합니다. 모든 레이어(CausalSelfAttention, MLP, TransformerBlock, GPT2Model)는 `nn.Module`을 상속받아 구현되어 있으며, HuggingFace `transformers`에 의존하지 않습니다.
@@ -55,9 +61,6 @@ HuggingFace Hub에서 `model.safetensors`를 다운로드하여 모델 파라미
 
 ### tokenizer.py
 OpenAI `tiktoken`을 사용한 BPE(Byte Pair Encoding) 토크나이저. 텍스트를 token ID로 인코딩하고, token ID를 텍스트로 디코딩합니다.
-
-### generate.py
-자동회귀 생성 루프. 모델의 `forward`를 반복 호출하며, 매 스텝마다 이전 토큰들을 입력으로 사용하여 다음 토큰을 예측합니다. 입력 길이가 `n_positions`을 초과하면 앞부분을 자릅니다.
 
 ### sampler.py
 다음 토큰을 선택하는 샘플링 전략을 제공합니다:
@@ -73,22 +76,24 @@ HuggingFace Hub에서 `config.json`을 다운로드하고 파싱합니다. `mode
 ### 1. 모델 로딩
 
 ```
-CLI → repo_id 결정
+LLM("gpt2")
+    → repo_id 결정
     → hub/config.py: config.json 다운로드
     → GPTConfig.from_hf_config(config_dict)
     → GPT2Model(config) 생성
     → weight_loader: model.safetensors 다운로드
     → 모델 파라미터에 가중치 로딩
+    → GPT2Tokenizer 생성
 ```
 
 ### 2. 텍스트 생성
 
 ```
-입력: "Hello world"
+llm.generate("Hello world")
   → tokenizer.encode → [15496, 995]
   → model.forward([15496, 995]) → logits
   → sampler(logits) → next_token
-  → [15496, 995, next_token] (반복)
+  → [15496, 995, next_token] (LLM.generate 내부에서 반복)
   → tokenizer.decode → "Hello world, I am..."
 ```
 
