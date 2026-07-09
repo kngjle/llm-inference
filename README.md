@@ -72,6 +72,14 @@ src/llm_inference/
 ├── sampler.py           # 샘플링 전략 (greedy, top-k, top-p)
 └── hub/
     └── config.py        # config.json 다운로드 및 파싱
+
+eval/
+├── run.py               # 통합 실행기
+├── correctness.py       # 정확성 평가
+├── performance.py       # 성능 평가
+├── efficiency.py        # 자원 효율성 평가
+└── golden/
+    └── gpt2.json        # 기준 출력
 ```
 
 ## 의존성
@@ -80,6 +88,30 @@ src/llm_inference/
 - `safetensors` — 가중치 파일 로딩
 - `huggingface_hub` — HuggingFace Hub에서 모델 다운로드
 - `tiktoken` — BPE 토크나이저
+
+## 평가 (Evaluation)
+
+추론 엔진의 정확성, 성능, 자원 효율성을 측정합니다.
+
+### 평가 기준
+
+| 평가 | E2E 메트릭 | 설명 |
+|------|-----------|------|
+| correctness | match rate | golden 출력과 생성 결과 문자열 일치율 |
+| performance | tokens/sec | 전체 생성 속도 (3회 평균) |
+| efficiency | peak memory (MB) | 프로세스 최대 RSS |
+
+Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
+
+### 실행
+
+```bash
+# 전체 평가
+uv run python -m eval.run --model gpt2
+
+# 정확성 기준 출력(golden) 갱신
+uv run python -m eval.run --model gpt2 --update-golden
+```
 
 ## 라이선스
 

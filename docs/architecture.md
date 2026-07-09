@@ -106,6 +106,26 @@ llm.generate("Hello world")
 | `huggingface_hub` | HF Hub 모델 다운로드 | 직접 HTTP 요청 |
 | `tiktoken` | BPE 토크나이저 | 직접 BPE 구현 |
 
+## 평가 (Evaluation)
+
+추론 엔진의 정확성, 성능, 자원 효율성을 측정합니다. 엔진 외부에 위치한 독립적인 평가 도구입니다.
+
+| 평가 | E2E 메트릭 | 설명 |
+|------|-----------|------|
+| correctness | match rate | golden 출력과 생성 결과 문자열 일치율 |
+| performance | tokens/sec | 전체 생성 속도 (3회 평균) |
+| efficiency | peak memory (MB) | 프로세스 최대 RSS |
+
+```bash
+# 전체 평가
+uv run python -m eval.run --model gpt2
+
+# 정확성 기준 출력(golden) 갱신
+uv run python -m eval.run --model gpt2 --update-golden
+```
+
+Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
+
 ## 확장 설계 (예정)
 
 모델 레지스트리 기반으로 확장하여 LLaMA, Mistral 등 다양한 아키텍처를 지원할 예정입니다:
