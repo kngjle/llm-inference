@@ -36,14 +36,19 @@ class LLM:
             x = torch.tensor([input_ids[-max_seq_len:]], device=self.device)
             with torch.no_grad():
                 logits = self.model(x)
-            logits = logits[0, -1] / temperature
+            logits = logits[0, -1]
 
-            if top_p is not None:
-                next_id = sample_top_p(logits, p=top_p).item()
-            elif top_k is not None:
-                next_id = sample_top_k(logits, k=top_k).item()
+            if temperature == 0:
+                next_id = logits.argmax(dim=-1).item()
             else:
-                next_id = sample_greedy(logits).item()
+                logits = logits / temperature
+
+                if top_p is not None:
+                    next_id = sample_top_p(logits, p=top_p).item()
+                elif top_k is not None:
+                    next_id = sample_top_k(logits, k=top_k).item()
+                else:
+                    next_id = sample_greedy(logits).item()
 
             input_ids.append(next_id)
             if next_id == self.tokenizer.eot_token_id:
