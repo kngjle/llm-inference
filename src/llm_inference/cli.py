@@ -1,10 +1,6 @@
 import argparse
 import time
-from llm_inference.model import GPT2Model, GPTConfig
-from llm_inference.weight_loader import load_gpt2_weights
-from llm_inference.tokenizer import GPT2Tokenizer
-from llm_inference.generate import generate
-from llm_inference.hub.config import load_config_dict, resolve_repo_id
+from llm_inference.llm import LLM
 
 
 def main():
@@ -18,17 +14,8 @@ def main():
     parser.add_argument("--top-p", type=float, default=None)
     args = parser.parse_args()
 
-    repo_id = resolve_repo_id(args.model)
-    print(f"Loading config from {repo_id}...")
-    config_dict = load_config_dict(repo_id)
-    config = GPTConfig.from_hf_config(config_dict)
-    print(f"  {config.n_layer} layers, {config.n_embd} dim, {config.n_head} heads, "
-          f"{config.vocab_size} vocab")
-
-    model = GPT2Model(config)
-    model = load_gpt2_weights(model, repo_id=repo_id)
-
-    tokenizer = GPT2Tokenizer()
+    print(f"Loading model {args.model}...")
+    llm = LLM(args.model)
 
     sampling = "greedy"
     if args.top_p:
@@ -37,9 +24,12 @@ def main():
         sampling = f"top-k (k={args.top_k})"
     print(f"Generating ({sampling}, temp={args.temperature})...\n")
     start = time.time()
-    output = generate(
-        model, tokenizer, args.prompt, args.max_tokens,
-        args.temperature, args.top_k, args.top_p,
+    output = llm.generate(
+        args.prompt,
+        max_tokens=args.max_tokens,
+        temperature=args.temperature,
+        top_k=args.top_k,
+        top_p=args.top_p,
     )
     elapsed = time.time() - start
 
