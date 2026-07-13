@@ -1,9 +1,12 @@
+from collections.abc import Generator
+
 import torch
-from llm_inference.model import GPT2Model, GPTConfig
-from llm_inference.weight_loader import load_gpt2_weights
-from llm_inference.tokenizer import GPT2Tokenizer
-from llm_inference.sampler import sample_greedy, sample_top_k, sample_top_p
+
 from llm_inference.hub.config import load_config_dict, resolve_repo_id
+from llm_inference.model import GPT2Model, GPTConfig
+from llm_inference.sampler import sample_greedy, sample_top_k, sample_top_p
+from llm_inference.tokenizer import GPT2Tokenizer
+from llm_inference.weight_loader import load_gpt2_weights
 
 
 class LLM:
@@ -21,6 +24,26 @@ class LLM:
 
         self.tokenizer = GPT2Tokenizer()
 
+    def _sample(self, logits: torch.Tensor, temperature: float, top_k: int | None, top_p: float | None) -> int:
+        if temperature == 0:
+            return logits.argmax(dim=-1).item()
+
+        logits = logits / temperature
+
+        if top_p is not None:
+            return sample_top_p(logits, p=top_p).item()
+        elif top_k is not None:
+            return sample_top_k(logits, k=top_k).item()
+        else:
+            return sample_greedy(logits).item()
+
+    def _normalize_stop(self, stop: str | list[str] | None) -> list[str] | None:
+        if stop is None:
+            return None
+        if isinstance(stop, str):
+            return [stop]
+        return stop
+
     def generate(
         self,
         prompt: str,
@@ -28,9 +51,11 @@ class LLM:
         temperature: float = 1.0,
         top_k: int | None = None,
         top_p: float | None = None,
+        stop: str | list[str] | None = None,
     ) -> str:
         input_ids = self.tokenizer.encode(prompt)
         max_seq_len = self.model.config.n_positions
+        stop_strings = self._normalize_stop(stop)
 
         for _ in range(max_tokens):
             x = torch.tensor([input_ids[-max_seq_len:]], device=self.device)
@@ -38,23 +63,56 @@ class LLM:
                 logits = self.model(x)
             logits = logits[0, -1]
 
-            if temperature == 0:
-                next_id = logits.argmax(dim=-1).item()
-            else:
-                logits = logits / temperature
-
-                if top_p is not None:
-                    next_id = sample_top_p(logits, p=top_p).item()
-                elif top_k is not None:
-                    next_id = sample_top_k(logits, k=top_k).item()
-                else:
-                    next_id = sample_greedy(logits).item()
-
+            next_id = self._sample(logits, temperature, top_k, top_p)
             input_ids.append(next_id)
+
             if next_id == self.tokenizer.eot_token_id:
                 break
 
+            if stop_strings:
+                decoded = self.tokenizer.decode(input_ids)
+                for s in stop_strings:
+                    if s in decoded:
+                        return self.tokenizer.decode(input_ids)
+
         return self.tokenizer.decode(input_ids)
+
+    def generate_stream(
+        self,
+        prompt: str,
+        max_tokens: int = 50,
+        temperature: float = 1.0,
+        top_k: int | None = None,
+        top_p: float | None = None,
+        stop: str | list[str] | None = None,
+    ) -> Generator[str, None, None]:
+        input_ids = self.tokenizer.encode(prompt)
+        max_seq_len = self.model.config.n_positions
+        stop_strings = self._normalize_stop(stop)
+        all_ids = input_ids.copy()
+
+        for _ in range(max_tokens):
+            x = torch.tensor([all_ids[-max_seq_len:]], device=self.device)
+            with torch.no_grad():
+                logits = self.model(x)
+            logits = logits[0, -1]
+
+            next_id = self._sample(logits, temperature, top_k, top_p)
+            all_ids.append(next_id)
+
+            decoded_before = self.tokenizer.decode(all_ids[:-1])
+            decoded_now = self.tokenizer.decode(all_ids)
+            delta = decoded_now[len(decoded_before):]
+
+            if stop_strings:
+                for s in stop_strings:
+                    if s in decoded_now:
+                        return
+
+            yield delta
+
+            if next_id == self.tokenizer.eot_token_id:
+                return
 
     def __call__(self, prompt: str, **kwargs) -> str:
         return self.generate(prompt, **kwargs)

@@ -1,6 +1,6 @@
 import json
-from huggingface_hub import hf_hub_download
 
+from huggingface_hub import hf_hub_download
 
 MODEL_ALIASES = {
     "gpt2": "openai-community/gpt2",

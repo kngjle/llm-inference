@@ -1,7 +1,8 @@
-from safetensors import safe_open
-from huggingface_hub import hf_hub_download
-from llm_inference.hub.config import resolve_repo_id
 import torch
+from huggingface_hub import hf_hub_download
+from safetensors import safe_open
+
+from llm_inference.hub.config import resolve_repo_id
 
 
 def download_weights(repo_id: str) -> str:
