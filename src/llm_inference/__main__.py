@@ -1,3 +1,3 @@
-from llm_inference.cli import main
+from llm_inference import main
 
 main()
