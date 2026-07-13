@@ -13,6 +13,7 @@ from llm_inference.api_models import (
     DeltaMessage,
     ErrorBody,
     ErrorResponse,
+    Message,
     ModelInfo,
     ModelList,
     StreamChoice,
@@ -72,7 +73,7 @@ def create_app(model_name: str, device: str = "cpu") -> FastAPI:
             )
 
         prompt = apply_chat_template(
-            [m.model_dump() for m in body.messages],
+            _normalize_messages(body.messages),
             chat_template,
         )
 
@@ -93,13 +94,33 @@ def _resolve_repo_id_for_template(model_name: str) -> str:
     return repo_id
 
 
+def _normalize_messages(messages: list[Message]) -> list[dict]:
+    result = []
+    for m in messages:
+        d = m.model_dump()
+        if isinstance(d["content"], list):
+            texts = []
+            for part in d["content"]:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    texts.append(part.get("text", ""))
+            d["content"] = "".join(texts)
+        result.append(d)
+    return result
+
+
+def _resolve_max_tokens(body: ChatCompletionRequest) -> int:
+    if body.max_completion_tokens is not None:
+        return body.max_completion_tokens
+    return body.max_tokens
+
+
 def _non_stream_response(
     llm: LLM, body: ChatCompletionRequest, prompt: str
 ) -> ChatCompletionResponse:
     prompt_tokens = len(llm.tokenizer.encode(prompt))
     output = llm.generate(
         prompt,
-        max_tokens=body.max_tokens,
+        max_tokens=_resolve_max_tokens(body),
         temperature=body.temperature,
         top_p=body.top_p,
         stop=body.stop,
@@ -150,7 +171,7 @@ async def _stream_response(
         full_text = ""
         for delta in llm.generate_stream(
             prompt,
-            max_tokens=body.max_tokens,
+            max_tokens=_resolve_max_tokens(body),
             temperature=body.temperature,
             top_p=body.top_p,
             stop=body.stop,

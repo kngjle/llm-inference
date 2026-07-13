@@ -1,18 +1,21 @@
 import time
 import uuid
 
+from typing import Any
+
 from pydantic import BaseModel
 
 
 class Message(BaseModel):
     role: str
-    content: str
+    content: str | list[dict[str, Any]]
 
 
 class ChatCompletionRequest(BaseModel):
     model: str
     messages: list[Message]
     max_tokens: int = 50
+    max_completion_tokens: int | None = None
     temperature: float = 1.0
     top_p: float | None = None
     stream: bool = False
