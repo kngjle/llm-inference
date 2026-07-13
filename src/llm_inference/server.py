@@ -31,6 +31,10 @@ def create_app(model_name: str, device: str = "cpu") -> FastAPI:
 
     app = FastAPI(title="LLM Inference API", version="0.1.0")
 
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "model": model_name}
+
     @app.exception_handler(Exception)
     async def global_exception_handler(request, exc):
         raise HTTPException(status_code=500, detail=str(exc))
