@@ -3,21 +3,24 @@
 ## 전체 흐름
 
 ```
-User Input
-    │
-    ▼
-┌──────────────────┐
-│      CLI         │  cli.py: 명령행 인자 처리
-│  (argparse)      │  --model, --prompt, --temperature, --top-k, --top-p
-└────────┬─────────┘
-         │
-         ▼
-┌─────────────────────────────────────┐
-│           LLM class                 │  llm.py: 고수준 API
-│  config 로드 → 모델 생성 →           │
-│  가중치 로드 → 토크나이저 생성        │
-│  → generate() ← autoregressive loop │
-└────────┬────────────────────────────┘
+User Input (CLI)              HTTP Request (Server)
+    │                              │
+    ▼                              ▼
+┌──────────────────┐    ┌──────────────────────┐
+│      CLI         │    │     Server            │  server.py: FastAPI 앱
+│  (argparse)      │    │  /v1/chat/completions │  messages → chat_template → prompt
+│  --model, --pro… │    │  /v1/models, /health  │  OpenAI 호환 JSON (stream/non-stream)
+└────────┬─────────┘    └──────────┬───────────┘
+         │                         │
+         └──────────┬──────────────┘
+                    ▼
+┌──────────────────────────────────────────┐
+│           LLM class                      │  llm.py: 고수준 API
+│  config 로드 → 모델 생성 →                │
+│  가중치 로드 → 토크나이저 생성             │
+│  → generate()/generate_stream()          │  stop 파라미터, 토큰 단위 yield
+│    ← autoregressive loop                 │
+└────────┬─────────────────────────────────┘
          │
     ┌────┴────┐
     │         │
@@ -52,6 +55,26 @@ User Input
 
 ### cli.py
 명령행 인자를 파싱하고 `LLM` 클래스를 통해 엔진을 실행합니다.
+`serve` 서브커맨드로 OpenAI 호환 API 서버를 실행할 수 있습니다.
+
+### server.py
+FastAPI 기반 HTTP 서버로 OpenAI API와 호환되는 엔드포인트를 제공합니다:
+
+- `POST /v1/chat/completions` — 채팅 완성 (non-streaming 및 SSE streaming)
+- `GET /v1/models` — 모델 목록
+- `GET /v1/models/{model}` — 모델 상세 정보
+- `GET /health` — 헬스체크
+
+내부에서 `chat_template.py`로 messages → prompt를 변환하고 `llm.py`의 `generate()` / `generate_stream()`을 호출합니다.
+
+### api_models.py
+Pydantic 기반 요청/응답 모델로 OpenAI API 스펙을 따릅니다:
+- `ChatCompletionRequest`, `ChatCompletionResponse` — non-streaming
+- `ChatCompletionChunk`, `DeltaMessage` — streaming (SSE)
+- `ModelInfo`, `ModelList` — 모델 조회
+
+### chat_template.py
+HuggingFace `tokenizer_config.json`의 `chat_template` (Jinja2)을 로드하여 messages 리스트를 모델 입력 프롬프트로 변환합니다. 템플릿이 없으면 ChatML 형식(`<|im_start|>`)을 기본값으로 사용합니다.
 
 ### model.py
 GPT-2 아키텍처를 PyTorch로 직접 구현합니다. 모든 레이어(CausalSelfAttention, MLP, TransformerBlock, GPT2Model)는 `nn.Module`을 상속받아 구현되어 있으며, HuggingFace `transformers`에 의존하지 않습니다.
@@ -97,14 +120,33 @@ llm.generate("Hello world")
   → tokenizer.decode → "Hello world, I am..."
 ```
 
+### 3. API 요청 처리
+
+```
+POST /v1/chat/completions {"messages": [{"role":"user","content":"Hello"}]}
+  → chat_template.py: messages → prompt ("<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n")
+  → stream=False:
+      LLM.generate(prompt, stop, ...) → ChatCompletionResponse (JSON)
+  → stream=True:
+      LLM.generate_stream(prompt, stop, ...) → delta tokens → SSE chunks
+        data: {"choices":[{"delta":{"role":"assistant"}}]}
+        data: {"choices":[{"delta":{"content":"Hello"}}]}
+        ...
+        data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+        data: [DONE]
+```
+
 ## 의존성
 
 | 패키지 | 용도 | 대안 |
-|---|---|---|
+|---|---|---|---|
 | `torch` | 텐서 연산, nn.Module | numpy (순수 NumPy 구현 가능) |
 | `safetensors` | 가중치 파일 로딩 | pickle (보안 위험) |
 | `huggingface_hub` | HF Hub 모델 다운로드 | 직접 HTTP 요청 |
 | `tiktoken` | BPE 토크나이저 | 직접 BPE 구현 |
+| `fastapi` | HTTP API 프레임워크 | Starlette, aiohttp |
+| `uvicorn[standard]` | ASGI 서버 | gunicorn, hypercorn |
+| `jinja2` | Chat template 렌더링 | 직접 문자열 치환 |
 
 ## 평가 (Evaluation)
 

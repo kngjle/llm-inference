@@ -40,6 +40,54 @@ print(output)
 output = llm("Hello", max_tokens=100, temperature=0.8)
 ```
 
+### OpenAI 호환 API 서버
+
+OpenAI API 형식과 호환되는 HTTP 서버를 실행할 수 있습니다.
+
+```bash
+# 서버 실행 (기본: http://127.0.0.1:8000)
+uv run python -m llm_inference serve --port 8000 --model gpt2
+
+# 포트/호스트/디바이스 지정
+uv run python -m llm_inference serve --host 0.0.0.0 --port 8080 --model gpt2-medium
+```
+
+#### 엔드포인트
+
+| 메서드 | 경로 | 설명 |
+|--------|------|------|
+| `GET` | `/health` | 헬스체크 |
+| `GET` | `/v1/models` | 모델 목록 |
+| `GET` | `/v1/models/{model}` | 모델 상세 |
+| `POST` | `/v1/chat/completions` | 채팅 완성 (stream/non-stream) |
+
+#### curl 예제
+
+```bash
+# 채팅 완성 (non-streaming)
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt2",
+    "messages": [{"role": "user", "content": "Hello!"}],
+    "max_tokens": 50,
+    "temperature": 0.8
+  }'
+
+# 채팅 완성 (streaming)
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt2",
+    "messages": [{"role": "user", "content": "Count to 5"}],
+    "stream": true,
+    "max_tokens": 100
+  }'
+
+# 헬스체크
+curl http://localhost:8000/health
+```
+
 ### 주요 옵션
 
 | 옵션 | 기본값 | 설명 |
@@ -64,12 +112,15 @@ output = llm("Hello", max_tokens=100, temperature=0.8)
 
 ```
 src/llm_inference/
-├── cli.py               # 명령행 인터페이스
-├── llm.py               # 고수준 API (LLM 클래스)
+├── cli.py               # 명령행 인터페이스 (CLI + serve 서브커맨드)
+├── llm.py               # 고수준 API (LLM 클래스, generate/generate_stream)
 ├── model.py             # GPT-2 모델 구현
 ├── weight_loader.py     # HuggingFace → 텐서 가중치 로딩
 ├── tokenizer.py         # tiktoken 기반 BPE 토크나이저
 ├── sampler.py           # 샘플링 전략 (greedy, top-k, top-p)
+├── api_models.py        # OpenAI 호환 Pydantic 요청/응답 모델
+├── chat_template.py     # HuggingFace chat template (Jinja2) 렌더러
+├── server.py            # FastAPI 앱 (OpenAI 호환 엔드포인트)
 └── hub/
     └── config.py        # config.json 다운로드 및 파싱
 
@@ -88,6 +139,9 @@ eval/
 - `safetensors` — 가중치 파일 로딩
 - `huggingface_hub` — HuggingFace Hub에서 모델 다운로드
 - `tiktoken` — BPE 토크나이저
+- `fastapi` — HTTP API 프레임워크
+- `uvicorn[standard]` — ASGI 서버
+- `jinja2` — HuggingFace chat template 렌더링
 
 ## 평가 (Evaluation)
 
