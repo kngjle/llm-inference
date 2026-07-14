@@ -26,7 +26,7 @@ def load_gpt2_weights(
             if key not in state_dict:
                 continue
             tensor = f.get_tensor(key)
-            if any(sub in key for sub in CONV1D_KEYS):
+            if any(sub in key for sub in CONV1D_KEYS) and tensor.dim() == 2:
                 tensor = tensor.T
             assert tensor.shape == state_dict[key].shape, (
                 f"Shape mismatch for '{key}': "
