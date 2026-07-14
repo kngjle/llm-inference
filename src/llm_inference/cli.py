@@ -1,6 +1,9 @@
 import argparse
 import sys
 import time
+import warnings
+
+warnings.filterwarnings("ignore", message="Failed to initialize NumPy")
 
 from llm_inference.llm import LLM
 
