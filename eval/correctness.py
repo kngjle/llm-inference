@@ -2,6 +2,8 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
+
 from llm_inference.llm import LLM
 
 
@@ -15,36 +17,44 @@ PROMPTS = [
     "Hello, how are",
 ]
 
+MAX_TOKENS = 50
 
-def eval_correctness(model: str, update_golden: bool = False) -> dict:
-    golden_path = GOLDEN_DIR / f"{model}.json"
 
-    if update_golden:
-        llm = LLM(model)
-        outputs = []
-        for prompt in PROMPTS:
-            output = llm.generate(prompt, max_tokens=50, temperature=0)
-            outputs.append(output)
-        golden = {"model": model, "prompts": PROMPTS, "outputs": outputs}
-        GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
-        with open(golden_path, "w") as f:
-            json.dump(golden, f, indent=2, ensure_ascii=False)
-        return {"action": "golden_updated", "model": model, "num_prompts": len(PROMPTS)}
+def _generate_reference_golden(model: str) -> dict:
+    from transformers import AutoTokenizer, GPT2LMHeadModel
 
-    if not golden_path.exists():
-        return {
-            "error": f"No golden file for '{model}'. Use --update-golden to create one."
-        }
+    hf_tokenizer = AutoTokenizer.from_pretrained(model)
+    hf_model = GPT2LMHeadModel.from_pretrained(model)
+    hf_model.eval()
 
-    with open(golden_path) as f:
-        golden = json.load(f)
+    outputs = []
+    for prompt in PROMPTS:
+        input_ids = hf_tokenizer.encode(prompt, return_tensors="pt")
+        with torch.no_grad():
+            output_ids = hf_model.generate(
+                input_ids,
+                do_sample=False,
+                max_new_tokens=MAX_TOKENS,
+                pad_token_id=hf_tokenizer.eos_token_id,
+            )
+        full_output = hf_tokenizer.decode(output_ids[0])
+        outputs.append(full_output)
 
+    return {
+        "model": model,
+        "reference_model": "transformers",
+        "prompts": PROMPTS,
+        "outputs": outputs,
+    }
+
+
+def _compare_with_golden(model: str, golden: dict) -> dict:
     llm = LLM(model)
     matches = 0
     results = []
 
     for prompt, expected in zip(golden["prompts"], golden["outputs"]):
-        output = llm.generate(prompt, max_tokens=50, temperature=0)
+        output = llm.generate(prompt, max_tokens=MAX_TOKENS, temperature=0)
         is_match = output == expected
         if is_match:
             matches += 1
@@ -66,10 +76,31 @@ def eval_correctness(model: str, update_golden: bool = False) -> dict:
     }
 
 
+def eval_correctness(model: str, update_golden: bool = False) -> dict:
+    golden_path = GOLDEN_DIR / f"{model}.json"
+    golden_exists = golden_path.exists()
+
+    if update_golden or not golden_exists:
+        golden = _generate_reference_golden(model)
+        GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
+        with open(golden_path, "w") as f:
+            json.dump(golden, f, indent=2, ensure_ascii=False)
+        golden_source = "reference_refreshed" if golden_exists else "reference_created"
+    else:
+        with open(golden_path) as f:
+            golden = json.load(f)
+        golden_source = "cached"
+
+    result = _compare_with_golden(model, golden)
+    result["golden_source"] = golden_source
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description="Evaluate generation correctness")
     parser.add_argument("--model", default="gpt2")
-    parser.add_argument("--update-golden", action="store_true")
+    parser.add_argument("--update-golden", action="store_true",
+                        help="Force regenerate golden from reference model (transformers)")
     args = parser.parse_args()
     result = eval_correctness(args.model, update_golden=args.update_golden)
     print(json.dumps(result, indent=2, ensure_ascii=False))

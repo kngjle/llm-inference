@@ -1,5 +1,6 @@
 {
   "model": "gpt2",
+  "reference_model": "transformers",
   "prompts": [
     "The capital of France is",
     "Once upon a time",
