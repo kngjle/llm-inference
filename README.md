@@ -152,7 +152,7 @@ eval/
 | 평가 | E2E 메트릭 | 설명 |
 |------|-----------|------|
 | correctness | match rate | golden(참조 모델 출력)과 생성 결과 문자열 일치율 |
-| performance | tokens/sec | 전체 생성 속도 (3회 평균) |
+| performance | TTFT, ITL, throughput | TTFT(첫 토큰 시간), ITL(token 간 지연 분포), tokens/s |
 | efficiency | peak memory (MB) | 프로세스 최대 RSS |
 
 Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
@@ -161,8 +161,11 @@ Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 �
 ### 실행
 
 ```bash
-# 전체 평가 (golden 없으면 참조 모델로 자동 생성 후 비교)
+# 전체 평가
 uv run python -m eval.run --model gpt2
+
+# performance 단독 실행 (옵션 변경 가능)
+uv run python -m eval.performance --model gpt2 --prompt-tokens 500 --num-runs 10
 
 # 참조 모델(transformers)로 golden 강제 재생성 후 비교
 uv run python -m eval.run --model gpt2 --update-golden

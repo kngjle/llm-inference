@@ -10,3 +10,4 @@
 | [0004-evaluation-system.md](0004-evaluation-system.md) | Accepted | 평가 시스템 (eval/), golden 기반 correctness, tokens/sec, peak memory |
 | [0005-openai-compatible-api.md](0005-openai-compatible-api.md) | Accepted | FastAPI + uvicorn, /v1/chat/completions, SSE streaming, stop 파라미터 |
 | [0006-reference-golden.md](0006-reference-golden.md) | Accepted | Golden 생성 방식을 HF transformers 참조 기준으로 변경 |
+| [0007-performance-metrics.md](0007-performance-metrics.md) | Accepted | 성능 평가 메트릭 변경: tokens/sec → TTFT, ITL, throughput |

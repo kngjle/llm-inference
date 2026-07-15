@@ -155,16 +155,8 @@ POST /v1/chat/completions {"messages": [{"role":"user","content":"Hello"}]}
 | 평가 | E2E 메트릭 | 설명 |
 |------|-----------|------|
 | correctness | match rate | golden(참조 모델 출력)과 생성 결과 문자열 일치율 |
-| performance | tokens/sec | 전체 생성 속도 (3회 평균) |
+| performance | TTFT, ITL, throughput | generate_stream() 계측, TTFT/ITL/throughput 측정 |
 | efficiency | peak memory (MB) | 프로세스 최대 RSS |
-
-```bash
-# 전체 평가 (golden 없으면 참조 모델로 자동 생성 후 비교)
-uv run python -m eval.run --model gpt2
-
-# 참조 모델(transformers)로 golden 강제 재생성 후 비교
-uv run python -m eval.run --model gpt2 --update-golden
-```
 
 Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
 Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 엔진 구현이 참조와 동일한 출력을 내는지 검증합니다.
