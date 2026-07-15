@@ -35,8 +35,13 @@ def main():
 
     performance = eval_performance(args.model, max_tokens=args.max_tokens)
     result["performance"] = performance
-    print(f"  performance  {performance['tokens_per_sec_avg']:.1f} tok/s"
-          f" (max_tokens={args.max_tokens}, {performance['num_runs']} runs)")
+    p = performance
+    itl = p["itl_ms"]
+    print(f"  performance  out {p['output_tokens_per_sec']} tok/s")
+    print(f"               total {p['total_tokens_per_sec']} tok/s")
+    print(f"               latency {p['request_latency_ms']}ms")
+    print(f"               TTFT {p['ttft_ms']}ms")
+    print(f"               ITL avg={itl['avg']}ms p50={itl['p50']}ms p90={itl['p90']}ms p99={itl['p99']}ms")
 
     efficiency = eval_efficiency(args.model)
     result["efficiency"] = efficiency
