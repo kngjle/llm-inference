@@ -1,9 +1,75 @@
 import argparse
 import json
+from pathlib import Path
 
 from eval.correctness import eval_correctness
 from eval.performance import eval_performance
 from eval.efficiency import eval_efficiency
+
+
+RESULTS_DIR = Path(__file__).parent / "results"
+
+
+def _prev_path(model: str) -> Path:
+    return RESULTS_DIR / f"{model}.json"
+
+
+def _load_prev(model: str) -> dict | None:
+    path = _prev_path(model)
+    if path.exists():
+        with open(path) as f:
+            return json.load(f)
+    return None
+
+
+def _save_result(model: str, result: dict):
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = _prev_path(model)
+    path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def _pct_str(new: float, old: float) -> str:
+    if old == 0:
+        return ""
+    return f"{(new - old) / old * 100:+.1f}%"
+
+
+def _print_diff(prev: dict, curr: dict):
+    model = curr["model"]
+    print()
+    print(f"═══ Diff vs previous ({model}) ═══════════════════════════════════")
+
+    p_cor = prev["correctness"]
+    c_cor = curr["correctness"]
+    p_rate = p_cor["match_rate"]
+    c_rate = c_cor["match_rate"]
+    pp = c_rate - p_rate
+    m, t = c_cor["matches"], c_cor["total"]
+    print(f"  correctness\tmatch_rate\t{p_rate:.0%} → {c_rate:.0%}  ({pp:+.0%})")
+
+    pp = prev["performance"]
+    cp = curr["performance"]
+    perf_items = [
+        ("out tok/s",   pp["output_tokens_per_sec"], cp["output_tokens_per_sec"], ""),
+        ("total tok/s", pp["total_tokens_per_sec"],  cp["total_tokens_per_sec"],  ""),
+        ("latency",     pp["request_latency_ms"],    cp["request_latency_ms"],    "ms"),
+        ("TTFT",        pp["ttft_ms"],               cp["ttft_ms"],               "ms"),
+        ("ITL avg",     pp["itl_ms"]["avg"],         cp["itl_ms"]["avg"],         "ms"),
+        ("ITL p50",     pp["itl_ms"]["p50"],         cp["itl_ms"]["p50"],         "ms"),
+        ("ITL p90",     pp["itl_ms"]["p90"],         cp["itl_ms"]["p90"],         "ms"),
+        ("ITL p99",     pp["itl_ms"]["p99"],         cp["itl_ms"]["p99"],         "ms"),
+    ]
+    for i, (label, old_v, new_v, unit) in enumerate(perf_items):
+        delta = new_v - old_v
+        pct = _pct_str(new_v, old_v)
+        prefix = "  performance" if i == 0 else "             "
+        print(f"{prefix}\t{label:<12}\t{old_v} → {new_v} {unit}  ({delta:+.1f} {unit} / {pct})")
+
+    p_mem = prev["efficiency"]["peak_memory_mb"]
+    c_mem = curr["efficiency"]["peak_memory_mb"]
+    delta = c_mem - p_mem
+    pct = _pct_str(c_mem, p_mem)
+    print(f"  efficiency\tpeak mem\t{p_mem:.1f} → {c_mem:.1f} MB  ({delta:+.1f} MB / {pct})")
 
 
 def main():
@@ -14,6 +80,8 @@ def main():
     parser.add_argument("--update-golden", action="store_true",
                         help="Update golden outputs for correctness")
     parser.add_argument("--max-tokens", type=int, default=50)
+    parser.add_argument("--save", action="store_true",
+                        help="Save result as new baseline")
     args = parser.parse_args()
 
     result = {"model": args.model}
@@ -47,8 +115,18 @@ def main():
     result["efficiency"] = efficiency
     print(f"  efficiency   {efficiency['peak_memory_mb']:.1f} MB peak")
 
-    print(f"\n═══ JSON ────────────────────────────────────")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.save:
+        _save_result(args.model, result)
+        print(f"\nresults saved to eval/results/{args.model}.json")
+        print()
+        return
+
+    prev = _load_prev(args.model)
+    if prev:
+        _print_diff(prev, result)
+    else:
+        print(f"\nno previous baseline to compare")
+    print()
 
 
 if __name__ == "__main__":
