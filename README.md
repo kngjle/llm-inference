@@ -125,12 +125,13 @@ src/llm_inference/
     └── config.py        # config.json 다운로드 및 파싱
 
 eval/
-├── run.py               # 통합 실행기
+├── run.py               # 통합 실행기 (--save로 기준 저장, 자동 diff)
 ├── correctness.py       # 정확성 평가
 ├── performance.py       # 성능 평가
 ├── efficiency.py        # 자원 효율성 평가
+├── results/             # 저장된 평가 결과 (git 미추적)
 └── golden/
-    └── gpt2.json        # 기준 출력
+    └── gpt2.json        # 기준 출력 (git 추적)
 ```
 
 ## 의존성
@@ -161,8 +162,14 @@ Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 �
 ### 실행
 
 ```bash
-# 전체 평가
+# 첫 평가 (baseline 저장)
+uv run python -m eval.run --model gpt2 --save
+
+# 개선 후 이전 baseline과 비교 (저장 없음)
 uv run python -m eval.run --model gpt2
+
+# baseline 갱신
+uv run python -m eval.run --model gpt2 --save
 
 # performance 단독 실행 (옵션 변경 가능)
 uv run python -m eval.performance --model gpt2 --prompt-tokens 500 --num-runs 10
@@ -170,6 +177,10 @@ uv run python -m eval.performance --model gpt2 --prompt-tokens 500 --num-runs 10
 # 참조 모델(transformers)로 golden 강제 재생성 후 비교
 uv run python -m eval.run --model gpt2 --update-golden
 ```
+
+`--save`로 저장된 결과는 `eval/results/{model}.json`에 기록되며,
+이후 `--save` 없이 실행하면 이전 결과와의 차이(diff)를 자동으로 출력합니다.
+diff는 각 메트릭의 절대 변화량과 백분율(%)을 함께 표시합니다.
 
 ## 라이선스
 

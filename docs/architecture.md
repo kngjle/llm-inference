@@ -161,6 +161,11 @@ POST /v1/chat/completions {"messages": [{"role":"user","content":"Hello"}]}
 Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
 Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 엔진 구현이 참조와 동일한 출력을 내는지 검증합니다.
 
+`--save` 플래그로 평가 결과를 `eval/results/{model}.json`에 저장할 수 있습니다.
+이후 `--save` 없이 실행하면 이전 저장 결과와 자동으로 diff를 비교하여
+각 메트릭의 절대 변화량과 백분율(%)을 출력합니다.
+`eval/results/`는 `.gitignore`에 등록되어 git에서 추적되지 않습니다.
+
 ## 확장 설계 (예정)
 
 모델 레지스트리 기반으로 확장하여 LLaMA, Mistral 등 다양한 아키텍처를 지원할 예정입니다:
