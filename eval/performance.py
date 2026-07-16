@@ -37,13 +37,15 @@ def _percentiles(sorted_data, ps: list[int]) -> dict[int, float]:
 
 
 def eval_performance(
-    model: str,
+    llm: LLM | None = None,
+    model: str = "gpt2",
     max_tokens: int = 50,
     num_warmup: int = 3,
-    num_runs: int = 5,
+    num_runs: int = 10,
     prompt_tokens: int = 100,
 ) -> dict:
-    llm = LLM(model)
+    if llm is None:
+        llm = LLM(model)
 
     prompt = _build_prompt(llm.tokenizer, prompt_tokens)
     prompt_token_count = len(llm.tokenizer.encode(prompt))
@@ -118,7 +120,7 @@ def main():
     parser.add_argument("--model", default="gpt2")
     parser.add_argument("--max-tokens", type=int, default=50)
     parser.add_argument("--num-warmup", type=int, default=3)
-    parser.add_argument("--num-runs", type=int, default=5)
+    parser.add_argument("--num-runs", type=int, default=10)
     parser.add_argument(
         "--prompt-tokens",
         type=int,
@@ -127,8 +129,9 @@ def main():
     )
     args = parser.parse_args()
 
+    llm = LLM(args.model)
     result = eval_performance(
-        args.model,
+        llm=llm,
         max_tokens=args.max_tokens,
         num_warmup=args.num_warmup,
         num_runs=args.num_runs,

@@ -48,8 +48,7 @@ def _generate_reference_golden(model: str) -> dict:
     }
 
 
-def _compare_with_golden(model: str, golden: dict) -> dict:
-    llm = LLM(model)
+def _compare_with_golden(llm: LLM, golden: dict) -> dict:
     matches = 0
     results = []
 
@@ -76,7 +75,11 @@ def _compare_with_golden(model: str, golden: dict) -> dict:
     }
 
 
-def eval_correctness(model: str, update_golden: bool = False) -> dict:
+def eval_correctness(
+    llm: LLM | None = None,
+    model: str = "gpt2",
+    update_golden: bool = False,
+) -> dict:
     golden_path = GOLDEN_DIR / f"{model}.json"
     golden_exists = golden_path.exists()
 
@@ -91,7 +94,9 @@ def eval_correctness(model: str, update_golden: bool = False) -> dict:
             golden = json.load(f)
         golden_source = "cached"
 
-    result = _compare_with_golden(model, golden)
+    if llm is None:
+        llm = LLM(model)
+    result = _compare_with_golden(llm, golden)
     result["golden_source"] = golden_source
     return result
 
@@ -102,7 +107,8 @@ def main():
     parser.add_argument("--update-golden", action="store_true",
                         help="Force regenerate golden from reference model (transformers)")
     args = parser.parse_args()
-    result = eval_correctness(args.model, update_golden=args.update_golden)
+    llm = LLM(args.model)
+    result = eval_correctness(llm, args.model, update_golden=args.update_golden)
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from eval.correctness import eval_correctness
 from eval.performance import eval_performance
 from eval.efficiency import eval_efficiency
+from llm_inference.llm import LLM
 
 
 RESULTS_DIR = Path(__file__).parent / "results"
@@ -88,7 +89,9 @@ def main():
 
     print(f"\n═══ Evaluation: {args.model} ═══════════════════\n")
 
-    correctness = eval_correctness(args.model, update_golden=args.update_golden)
+    llm = LLM(args.model)
+
+    correctness = eval_correctness(llm, args.model, update_golden=args.update_golden)
     result["correctness"] = correctness
     rate = correctness["match_rate"]
     m = correctness["matches"]
@@ -101,7 +104,7 @@ def main():
     else:
         print(f"  correctness  {m}/{t} ({rate:.0%})")
 
-    performance = eval_performance(args.model, max_tokens=args.max_tokens)
+    performance = eval_performance(llm, max_tokens=args.max_tokens, num_warmup=0)
     result["performance"] = performance
     p = performance
     itl = p["itl_ms"]
@@ -111,7 +114,7 @@ def main():
     print(f"               TTFT {p['ttft_ms']}ms")
     print(f"               ITL avg={itl['avg']}ms p50={itl['p50']}ms p90={itl['p90']}ms p99={itl['p99']}ms")
 
-    efficiency = eval_efficiency(args.model)
+    efficiency = eval_efficiency(llm, model=args.model)
     result["efficiency"] = efficiency
     print(f"  efficiency   {efficiency['peak_memory_mb']:.1f} MB peak")
 

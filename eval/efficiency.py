@@ -23,8 +23,12 @@ def _peak_memory_mb() -> float:
     return rss / 1024
 
 
-def eval_efficiency(model: str) -> dict:
-    llm = LLM(model)
+def eval_efficiency(
+    llm: LLM | None = None,
+    model: str = "gpt2",
+) -> dict:
+    if llm is None:
+        llm = LLM(model)
 
     for label, prompt in PROMPTS.items():
         _ = llm.generate(prompt, max_tokens=MAX_TOKENS, temperature=0)
@@ -39,7 +43,8 @@ def main():
     parser = argparse.ArgumentParser(description="Evaluate resource efficiency")
     parser.add_argument("--model", default="gpt2")
     args = parser.parse_args()
-    result = eval_efficiency(args.model)
+    llm = LLM(args.model)
+    result = eval_efficiency(llm, model=args.model)
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
