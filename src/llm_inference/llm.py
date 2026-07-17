@@ -10,8 +10,8 @@ from llm_inference.weight_loader import load_gpt2_weights
 
 
 class LLM:
-    def __init__(self, model_name: str = "gpt2", device: str = "cpu"):
-        self.device = device
+    def __init__(self, model_name: str = "gpt2", device: str | None = None):
+        self.device = device or ("mps" if torch.backends.mps.is_available() else "cpu")
 
         repo_id = resolve_repo_id(model_name)
         config_dict = load_config_dict(repo_id)
@@ -19,7 +19,7 @@ class LLM:
 
         self.model = GPT2Model(config)
         self.model = load_gpt2_weights(self.model, repo_id=repo_id)
-        self.model.to(device)
+        self.model.to(self.device)
         self.model.eval()
 
         self.tokenizer = GPT2Tokenizer()

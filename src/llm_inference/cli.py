@@ -52,7 +52,7 @@ def _serve_main():
                         help="Model name (gpt2, gpt2-medium, gpt2-large, gpt2-xl, or HF repo ID)")
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--device", type=str, default="cpu")
+    parser.add_argument("--device", type=str, default=None)
     args, _ = parser.parse_known_args(sys.argv[2:])
 
     import uvicorn

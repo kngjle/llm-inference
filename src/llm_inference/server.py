@@ -25,7 +25,7 @@ from llm_inference.chat_template import apply_chat_template, load_chat_template
 from llm_inference.llm import LLM
 
 
-def create_app(model_name: str, device: str = "cpu") -> FastAPI:
+def create_app(model_name: str, device: str | None = None) -> FastAPI:
     llm = LLM(model_name, device=device)
     repo_id = _resolve_repo_id_for_template(model_name)
     chat_template = load_chat_template(repo_id)
