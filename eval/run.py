@@ -74,9 +74,11 @@ def _print_diff(prev: dict, curr: dict):
     p_gpu = prev["efficiency"].get("peak_gpu_mem_mb")
     c_gpu = curr["efficiency"].get("peak_gpu_mem_mb")
     if c_gpu is not None or p_gpu is not None:
+        p_display = f"{p_gpu:.1f}" if p_gpu is not None else "null"
+        c_display = f"{c_gpu:.1f}" if c_gpu is not None else "null"
         delta = (c_gpu or 0) - (p_gpu or 0)
         pct = _pct_str(c_gpu or 0, p_gpu or 0)
-        print(f"             \tpeak gpu\t{p_gpu:.1f} → {c_gpu:.1f} MB  ({delta:+.1f} MB / {pct})")
+        print(f"             \tpeak gpu\t{p_display} → {c_display} MB  ({delta:+.1f} MB / {pct})")
 
 
 def main():
@@ -84,6 +86,8 @@ def main():
         description="LLM inference engine evaluation"
     )
     parser.add_argument("--model", default="gpt2")
+    parser.add_argument("--device", type=str, default=None,
+                        help="Device to use (mps, cpu, cuda; default: auto-detect)")
     parser.add_argument("--update-golden", action="store_true",
                         help="Update golden outputs for correctness")
     parser.add_argument("--max-tokens", type=int, default=50)
@@ -95,7 +99,8 @@ def main():
 
     print(f"\n═══ Evaluation: {args.model} ═══════════════════\n")
 
-    llm = LLM(args.model)
+    llm = LLM(args.model, device=args.device)
+    result["device"] = llm.device
 
     correctness = eval_correctness(llm, args.model, update_golden=args.update_golden)
     result["correctness"] = correctness
