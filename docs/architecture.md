@@ -52,6 +52,7 @@ User Input (CLI)              HTTP Request (Server)
 
 ### llm.py
 고수준 API인 `LLM` 클래스를 제공합니다. 내부에서 config 로드, 모델 생성, 가중치 로드, 토크나이저 생성을 한 번에 처리하고 `generate()` 메서드로 자동회귀 생성 루프를 실행합니다. CLI와 Python API 모두 이 클래스를 통해 엔진을 사용합니다.
+생성 시 디바이스(`device`)를 `None`으로 설정하면, Apple Silicon MPS 가용 여부에 따라 `mps` 또는 `cpu` 디바이스를 자동으로 감지하여 설정합니다.
 
 ### cli.py
 명령행 인자를 파싱하고 `LLM` 클래스를 통해 엔진을 실행합니다.
@@ -156,7 +157,7 @@ POST /v1/chat/completions {"messages": [{"role":"user","content":"Hello"}]}
 |------|-----------|------|
 | correctness | match rate | golden(참조 모델 출력)과 생성 결과 문자열 일치율 |
 | performance | TTFT, ITL, throughput | generate_stream() 계측, TTFT/ITL/throughput 측정 |
-| efficiency | peak memory (MB) | 프로세스 최대 RSS |
+| efficiency | peak_rss_mb, peak_gpu_mem_mb | CPU RSS Peak 및 GPU Reserved Memory Peak 측정 |
 
 Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
 Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 엔진 구현이 참조와 동일한 출력을 내는지 검증합니다.

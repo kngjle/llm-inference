@@ -49,7 +49,7 @@ OpenAI API 형식과 호환되는 HTTP 서버를 실행할 수 있습니다.
 uv run python -m llm_inference serve --port 8000 --model gpt2
 
 # 포트/호스트/디바이스 지정
-uv run python -m llm_inference serve --host 0.0.0.0 --port 8080 --model gpt2-medium
+uv run python -m llm_inference serve --host 0.0.0.0 --port 8080 --model gpt2-medium --device mps
 ```
 
 #### 엔드포인트
@@ -93,6 +93,7 @@ curl http://localhost:8000/health
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
 | `--model` | `gpt2` | 모델명 (`gpt2`, `gpt2-medium`, `gpt2-large`, `gpt2-xl` 또는 HF repo ID) |
+| `--device` | `None` | 실행 디바이스 (`mps`, `cpu`, `cuda`; 기본값: 자동 감지) |
 | `--prompt` | `Once upon a time` | 시작 텍스트 |
 | `--max-tokens` | `50` | 생성할 최대 토큰 수 |
 | `--temperature` | `1.0` | 샘플링 온도 (높을수록 다양함) |
@@ -154,7 +155,7 @@ eval/
 |------|-----------|------|
 | correctness | match rate | golden(참조 모델 출력)과 생성 결과 문자열 일치율 |
 | performance | TTFT, ITL, throughput | TTFT(첫 토큰 시간), ITL(token 간 지연 분포), tokens/s |
-| efficiency | peak memory (MB) | 프로세스 최대 RSS |
+| efficiency | peak_rss_mb, peak_gpu_mem_mb | 프로세스 최대 RSS(메인 메모리) 및 GPU 예약 메모리(VRAM/MPS driver allocated) Peak 측정 |
 
 Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
 Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 엔진 구현이 참조와 동일한 출력을 내는지 검증합니다.
@@ -162,8 +163,12 @@ Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 �
 ### 실행
 
 ```bash
-# 첫 평가 (baseline 저장)
+# 첫 평가 (baseline 저장, 기본적으로 디바이스 자동 감지)
 uv run python -m eval.run --model gpt2 --save
+
+# 특정 디바이스를 지정하여 평가 및 저장
+uv run python -m eval.run --model gpt2 --device cpu --save
+uv run python -m eval.run --model gpt2 --device mps --save
 
 # 개선 후 이전 baseline과 비교 (저장 없음)
 uv run python -m eval.run --model gpt2
@@ -180,7 +185,7 @@ uv run python -m eval.run --model gpt2 --update-golden
 
 `--save`로 저장된 결과는 `eval/results/{model}.json`에 기록되며,
 이후 `--save` 없이 실행하면 이전 결과와의 차이(diff)를 자동으로 출력합니다.
-diff는 각 메트릭의 절대 변화량과 백분율(%)을 함께 표시합니다.
+diff는 각 메트릭의 절대 변화량과 백분율(%)을 함께 표시하며, GPU 메모리 사용 내역도 비교 대상에 포함됩니다.
 
 ## 라이선스
 
