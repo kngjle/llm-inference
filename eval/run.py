@@ -66,11 +66,17 @@ def _print_diff(prev: dict, curr: dict):
         prefix = "  performance" if i == 0 else "             "
         print(f"{prefix}\t{label:<12}\t{old_v} → {new_v} {unit}  ({delta:+.1f} {unit} / {pct})")
 
-    p_mem = prev["efficiency"]["peak_memory_mb"]
-    c_mem = curr["efficiency"]["peak_memory_mb"]
-    delta = c_mem - p_mem
-    pct = _pct_str(c_mem, p_mem)
-    print(f"  efficiency\tpeak mem\t{p_mem:.1f} → {c_mem:.1f} MB  ({delta:+.1f} MB / {pct})")
+    p_rss = prev["efficiency"]["peak_rss_mb"]
+    c_rss = curr["efficiency"]["peak_rss_mb"]
+    delta = c_rss - p_rss
+    pct = _pct_str(c_rss, p_rss)
+    print(f"  efficiency\tpeak rss\t{p_rss:.1f} → {c_rss:.1f} MB  ({delta:+.1f} MB / {pct})")
+    p_gpu = prev["efficiency"].get("peak_gpu_mem_mb")
+    c_gpu = curr["efficiency"].get("peak_gpu_mem_mb")
+    if c_gpu is not None or p_gpu is not None:
+        delta = (c_gpu or 0) - (p_gpu or 0)
+        pct = _pct_str(c_gpu or 0, p_gpu or 0)
+        print(f"             \tpeak gpu\t{p_gpu:.1f} → {c_gpu:.1f} MB  ({delta:+.1f} MB / {pct})")
 
 
 def main():
@@ -116,7 +122,12 @@ def main():
 
     efficiency = eval_efficiency(llm, model=args.model)
     result["efficiency"] = efficiency
-    print(f"  efficiency   {efficiency['peak_memory_mb']:.1f} MB peak")
+    rss = efficiency["peak_rss_mb"]
+    gpu = efficiency.get("peak_gpu_mem_mb")
+    if gpu is not None:
+        print(f"  efficiency   rss={rss:.1f} MB  gpu={gpu:.1f} MB")
+    else:
+        print(f"  efficiency   rss={rss:.1f} MB peak")
 
     if args.save:
         _save_result(args.model, result)

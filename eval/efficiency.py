@@ -3,6 +3,8 @@ import json
 import platform
 import resource
 
+import torch
+
 from llm_inference.llm import LLM
 
 
@@ -16,11 +18,19 @@ PROMPTS = {
 MAX_TOKENS = 50
 
 
-def _peak_memory_mb() -> float:
+def _peak_rss_mb() -> float:
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     if platform.system() == "Darwin":
         return rss / 1024 / 1024
     return rss / 1024
+
+
+def _measure_gpu_mem(device: str) -> float | None:
+    if device == "mps" and torch.backends.mps.is_available():
+        return torch.mps.driver_allocated_memory() / 1_048_576
+    if device.startswith("cuda") and torch.cuda.is_available():
+        return torch.cuda.memory_reserved(device) / 1_048_576
+    return None
 
 
 def eval_efficiency(
@@ -34,8 +44,8 @@ def eval_efficiency(
         _ = llm.generate(prompt, max_tokens=MAX_TOKENS, temperature=0)
 
     return {
-        "model": model,
-        "peak_memory_mb": _peak_memory_mb(),
+        "peak_rss_mb": _peak_rss_mb(),
+        "peak_gpu_mem_mb": round(_measure_gpu_mem(llm.device), 1) if _measure_gpu_mem(llm.device) is not None else None,
     }
 
 
