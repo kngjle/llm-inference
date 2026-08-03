@@ -22,6 +22,9 @@ uv run python -m llm_inference --prompt "Once upon a time" --max-tokens 50 --top
 # GPT-2 Medium
 uv run python -m llm_inference --model gpt2-medium --prompt "Hello" --max-tokens 100
 
+# LLaMA 3.2 1B
+uv run python -m llm_inference --model meta-llama/Llama-3.2-1B --prompt "Hello" --max-tokens 100
+
 # Sampling 옵션
 uv run python -m llm_inference --prompt "Hello" --temperature 0.8 --top-p 0.9
 uv run python -m llm_inference --prompt "Hello" --temperature 0.7 --top-k 40
@@ -92,7 +95,7 @@ curl http://localhost:8000/health
 
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
-| `--model` | `gpt2` | 모델명 (`gpt2`, `gpt2-medium`, `gpt2-large`, `gpt2-xl` 또는 HF repo ID) |
+| `--model` | `gpt2` | 모델명 (`gpt2`, `gpt2-medium`, `gpt2-large`, `gpt2-xl`, `meta-llama/Llama-3.2-1B` 또는 HF repo ID) |
 | `--device` | `None` | 실행 디바이스 (`mps`, `cpu`, `cuda`; 기본값: 자동 감지) |
 | `--prompt` | `Once upon a time` | 시작 텍스트 |
 | `--max-tokens` | `50` | 생성할 최대 토큰 수 |
@@ -108,6 +111,11 @@ curl http://localhost:8000/health
 | GPT-2 Medium | 24 layers, 1024 dim, 16 heads | 355M |
 | GPT-2 Large | 36 layers, 1280 dim, 20 heads | 774M |
 | GPT-2 XL | 48 layers, 1600 dim, 25 heads | 1.5B |
+| LLaMA 3.2 (1B) | 16 layers, 2048 dim, 32 heads, GQA (8 kv-heads) | 1.2B |
+
+GPT-2 계열은 `gpt2`, `gpt2-medium`, `gpt2-large`, `gpt2-xl` 단축명을 지원하며,
+LLaMA 등 다른 모델은 HF repo ID(`meta-llama/Llama-3.2-1B`)로 지정합니다.
+`config.json`의 `model_type`으로 모델 아키텍처를 자동 선택합니다.
 
 ## 프로젝트 구조
 
@@ -115,9 +123,10 @@ curl http://localhost:8000/health
 src/llm_inference/
 ├── cli.py               # 명령행 인터페이스 (CLI + serve 서브커맨드)
 ├── llm.py               # 고수준 API (LLM 클래스, generate/generate_stream)
-├── model.py             # GPT-2 모델 구현
-├── weight_loader.py     # HuggingFace → 텐서 가중치 로딩
-├── tokenizer.py         # tiktoken 기반 BPE 토크나이저
+├── models/              # 아키텍처별 모델 구현 (config.model_type으로 디스패치)
+│   ├── __init__.py      # MODEL_REGISTRY
+│   ├── gpt2.py          # GPT-2 모델 구현
+│   └── llama.py         # LLaMA 모델 구현 (RMSNorm, RoPE, GQA, SwiGLU)
 ├── sampler.py           # 샘플링 전략 (greedy, top-k, top-p)
 ├── api_models.py        # OpenAI 호환 Pydantic 요청/응답 모델
 ├── chat_template.py     # HuggingFace chat template (Jinja2) 렌더러
@@ -131,8 +140,9 @@ eval/
 ├── performance.py       # 성능 평가
 ├── efficiency.py        # 자원 효율성 평가
 ├── results/             # 저장된 평가 결과 (git 미추적)
-└── golden/
-    └── gpt2.json        # 기준 출력 (git 추적)
+└── golden/              # 기준 출력 (git 추적)
+    ├── gpt2.json
+    └── meta-llama-Llama-3.2-1B.json
 ```
 
 ## 의존성
@@ -140,7 +150,7 @@ eval/
 - `torch` — 텐서 연산
 - `safetensors` — 가중치 파일 로딩
 - `huggingface_hub` — HuggingFace Hub에서 모델 다운로드
-- `tiktoken` — BPE 토크나이저
+- `transformers` — 토크나이저 (`AutoTokenizer`), 참조 golden 생성
 - `fastapi` — HTTP API 프레임워크
 - `uvicorn[standard]` — ASGI 서버
 - `jinja2` — HuggingFace chat template 렌더링
@@ -159,6 +169,7 @@ eval/
 
 Golden은 `eval/golden/<model>.json`에 저장되며 git으로 관리됩니다.
 Golden은 HuggingFace `transformers`로 생성한 참조 출력이며, 우리 엔진 구현이 참조와 동일한 출력을 내는지 검증합니다.
+Golden 생성은 엔진과 동일한 디바이스(`mps`/`cpu`), `dtype=float32`로 수행합니다.
 
 ### 실행
 
