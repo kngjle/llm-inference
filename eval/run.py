@@ -12,7 +12,7 @@ RESULTS_DIR = Path(__file__).parent / "results"
 
 
 def _prev_path(model: str) -> Path:
-    return RESULTS_DIR / f"{model}.json"
+    return RESULTS_DIR / f"{model.replace('/', '-')}.json"
 
 
 def _load_prev(model: str) -> dict | None:

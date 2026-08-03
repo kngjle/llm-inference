@@ -1,12 +1,11 @@
 from collections.abc import Generator
 
 import torch
+from transformers import AutoTokenizer
 
 from llm_inference.hub.config import load_config_dict, resolve_repo_id
-from llm_inference.model import GPT2Model, GPTConfig
+from llm_inference.models import MODEL_REGISTRY
 from llm_inference.sampler import sample_greedy, sample_top_k, sample_top_p
-from llm_inference.tokenizer import GPT2Tokenizer
-from llm_inference.weight_loader import load_gpt2_weights
 
 
 class LLM:
@@ -15,14 +14,15 @@ class LLM:
 
         repo_id = resolve_repo_id(model_name)
         config_dict = load_config_dict(repo_id)
-        config = GPTConfig.from_hf_config(config_dict)
+        model_type = config_dict["model_type"]
+        entry = MODEL_REGISTRY[model_type]
 
-        self.model = GPT2Model(config)
-        self.model = load_gpt2_weights(self.model, repo_id=repo_id)
+        self.model = entry["model_cls"](config_dict)
+        self.model.load_weights(repo_id)
         self.model.to(self.device)
         self.model.eval()
 
-        self.tokenizer = GPT2Tokenizer()
+        self.tokenizer = AutoTokenizer.from_pretrained(repo_id)
 
     def _sample(self, logits: torch.Tensor, temperature: float, top_k: int | None, top_p: float | None) -> int:
         if temperature == 0:
@@ -54,7 +54,7 @@ class LLM:
         stop: str | list[str] | None = None,
     ) -> str:
         input_ids = self.tokenizer.encode(prompt)
-        max_seq_len = self.model.config.n_positions
+        max_seq_len = self.model.config.get("n_positions", self.model.config.get("max_position_embeddings", 2048))
         stop_strings = self._normalize_stop(stop)
 
         for _ in range(max_tokens):
@@ -66,7 +66,7 @@ class LLM:
             next_id = self._sample(logits, temperature, top_k, top_p)
             input_ids.append(next_id)
 
-            if next_id == self.tokenizer.eot_token_id:
+            if next_id == self.tokenizer.eos_token_id:
                 break
 
             if stop_strings:
@@ -87,7 +87,7 @@ class LLM:
         stop: str | list[str] | None = None,
     ) -> Generator[str, None, None]:
         input_ids = self.tokenizer.encode(prompt)
-        max_seq_len = self.model.config.n_positions
+        max_seq_len = self.model.config.get("n_positions", self.model.config.get("max_position_embeddings", 2048))
         stop_strings = self._normalize_stop(stop)
         all_ids = input_ids.copy()
 
@@ -111,7 +111,7 @@ class LLM:
 
             yield delta
 
-            if next_id == self.tokenizer.eot_token_id:
+            if next_id == self.tokenizer.eos_token_id:
                 return
 
     def __call__(self, prompt: str, **kwargs) -> str:

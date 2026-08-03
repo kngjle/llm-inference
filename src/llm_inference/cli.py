@@ -12,9 +12,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
         return _serve_main()
 
-    parser = argparse.ArgumentParser(description="GPT-2 inference engine")
+    parser = argparse.ArgumentParser(description="LLM inference engine")
     parser.add_argument("--model", type=str, default="gpt2",
-                        help="Model name (gpt2, gpt2-medium, gpt2-large, gpt2-xl, or HF repo ID)")
+                        help="Model name (gpt2, gpt2-medium, gpt2-large, gpt2-xl, meta-llama/Llama-3.2-1B, or HF repo ID)")
     parser.add_argument("--prompt", type=str, default="Once upon a time")
     parser.add_argument("--max-tokens", type=int, default=50)
     parser.add_argument("--temperature", type=float, default=1.0)
@@ -49,7 +49,7 @@ def main():
 def _serve_main():
     parser = argparse.ArgumentParser(description="Start OpenAI-compatible API server")
     parser.add_argument("--model", type=str, default="gpt2",
-                        help="Model name (gpt2, gpt2-medium, gpt2-large, gpt2-xl, or HF repo ID)")
+                        help="Model name (gpt2, gpt2-medium, gpt2-large, gpt2-xl, meta-llama/Llama-3.2-1B, or HF repo ID)")
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--device", type=str, default=None)

@@ -1,29 +1,10 @@
-from dataclasses import dataclass
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from huggingface_hub import hf_hub_download
+from safetensors import safe_open
 
-
-@dataclass
-class GPTConfig:
-    vocab_size: int = 50257
-    n_embd: int = 768
-    n_head: int = 12
-    n_layer: int = 12
-    n_positions: int = 1024
-    layer_norm_epsilon: float = 1e-5
-
-    @classmethod
-    def from_hf_config(cls, config_dict: dict) -> "GPTConfig":
-        return cls(
-            vocab_size=config_dict["vocab_size"],
-            n_embd=config_dict["n_embd"],
-            n_head=config_dict["n_head"],
-            n_layer=config_dict["n_layer"],
-            n_positions=config_dict["n_positions"],
-            layer_norm_epsilon=config_dict.get("layer_norm_epsilon", 1e-5),
-        )
+from llm_inference.hub.config import resolve_repo_id
 
 
 class LayerNorm(nn.Module):
@@ -41,13 +22,13 @@ class LayerNorm(nn.Module):
 
 
 class CausalSelfAttention(nn.Module):
-    def __init__(self, config: GPTConfig):
+    def __init__(self, n_embd: int, n_head: int):
         super().__init__()
-        assert config.n_embd % config.n_head == 0
-        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd, bias=True)
-        self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=True)
-        self.n_head = config.n_head
-        self.n_embd = config.n_embd
+        assert n_embd % n_head == 0
+        self.c_attn = nn.Linear(n_embd, 3 * n_embd, bias=True)
+        self.c_proj = nn.Linear(n_embd, n_embd, bias=True)
+        self.n_head = n_head
+        self.n_embd = n_embd
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         B, T, C = x.shape
@@ -70,10 +51,10 @@ class CausalSelfAttention(nn.Module):
 
 
 class MLP(nn.Module):
-    def __init__(self, config: GPTConfig):
+    def __init__(self, n_embd: int):
         super().__init__()
-        self.c_fc = nn.Linear(config.n_embd, 4 * config.n_embd, bias=True)
-        self.c_proj = nn.Linear(4 * config.n_embd, config.n_embd, bias=True)
+        self.c_fc = nn.Linear(n_embd, 4 * n_embd, bias=True)
+        self.c_proj = nn.Linear(4 * n_embd, n_embd, bias=True)
 
     @staticmethod
     def gelu_new(x: torch.Tensor) -> torch.Tensor:
@@ -85,12 +66,12 @@ class MLP(nn.Module):
 
 
 class TransformerBlock(nn.Module):
-    def __init__(self, config: GPTConfig):
+    def __init__(self, n_embd: int, n_head: int, eps: float):
         super().__init__()
-        self.ln_1 = LayerNorm(config.n_embd, config.layer_norm_epsilon)
-        self.attn = CausalSelfAttention(config)
-        self.ln_2 = LayerNorm(config.n_embd, config.layer_norm_epsilon)
-        self.mlp = MLP(config)
+        self.ln_1 = LayerNorm(n_embd, eps)
+        self.attn = CausalSelfAttention(n_embd, n_head)
+        self.ln_2 = LayerNorm(n_embd, eps)
+        self.mlp = MLP(n_embd)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = x + self.attn(self.ln_1(x))
@@ -99,15 +80,24 @@ class TransformerBlock(nn.Module):
 
 
 class GPT2Model(nn.Module):
-    def __init__(self, config: GPTConfig = GPTConfig()):
+    CONV1D_KEYS = {"attn.c_attn", "attn.c_proj", "mlp.c_fc", "mlp.c_proj"}
+
+    def __init__(self, config: dict):
         super().__init__()
         self.config = config
-        self.wte = nn.Embedding(config.vocab_size, config.n_embd)
-        self.wpe = nn.Embedding(config.n_positions, config.n_embd)
+        vocab_size = config["vocab_size"]
+        n_embd = config["n_embd"]
+        n_head = config["n_head"]
+        n_layer = config["n_layer"]
+        n_positions = config["n_positions"]
+        eps = config.get("layer_norm_epsilon", 1e-5)
+
+        self.wte = nn.Embedding(vocab_size, n_embd)
+        self.wpe = nn.Embedding(n_positions, n_embd)
         self.h = nn.ModuleList([
-            TransformerBlock(config) for _ in range(config.n_layer)
+            TransformerBlock(n_embd, n_head, eps) for _ in range(n_layer)
         ])
-        self.ln_f = LayerNorm(config.n_embd, config.layer_norm_epsilon)
+        self.ln_f = LayerNorm(n_embd, eps)
         self._init_weights()
 
     def _init_weights(self):
@@ -121,8 +111,9 @@ class GPT2Model(nn.Module):
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
         B, T = input_ids.shape
-        assert T <= self.config.n_positions, (
-            f"Sequence length {T} exceeds max position {self.config.n_positions}"
+        n_positions = self.config["n_positions"]
+        assert T <= n_positions, (
+            f"Sequence length {T} exceeds max position {n_positions}"
         )
         pos = torch.arange(0, T, dtype=torch.long, device=input_ids.device)
         pos = pos.unsqueeze(0).expand(B, -1)
@@ -134,3 +125,32 @@ class GPT2Model(nn.Module):
         x = self.ln_f(x)
         logits = x @ self.wte.weight.T
         return logits
+
+    def load_weights(self, repo_id: str):
+        repo_id = resolve_repo_id(repo_id)
+        weight_path = hf_hub_download(repo_id=repo_id, filename="model.safetensors")
+
+        state_dict = self.state_dict()
+        loaded = {}
+
+        CONV1D_KEYS = {"attn.c_attn", "attn.c_proj", "mlp.c_fc", "mlp.c_proj"}
+
+        with safe_open(weight_path, framework="pt", device="cpu") as f:
+            for key in f.keys():
+                if key not in state_dict:
+                    continue
+                tensor = f.get_tensor(key)
+                if any(sub in key for sub in CONV1D_KEYS) and tensor.dim() == 2:
+                    tensor = tensor.T
+                assert tensor.shape == state_dict[key].shape, (
+                    f"Shape mismatch for '{key}': "
+                    f"HF {tuple(tensor.shape)} vs model {tuple(state_dict[key].shape)}"
+                )
+                loaded[key] = tensor
+
+        missing = set(state_dict.keys()) - set(loaded.keys())
+        if missing:
+            raise KeyError(f"Missing keys in HF weights: {missing}")
+
+        self.load_state_dict(loaded)
+        return self

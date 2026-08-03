@@ -21,15 +21,16 @@ MAX_TOKENS = 50
 
 
 def _generate_reference_golden(model: str) -> dict:
-    from transformers import AutoTokenizer, GPT2LMHeadModel
+    from transformers import AutoTokenizer, AutoModelForCausalLM
 
+    device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     hf_tokenizer = AutoTokenizer.from_pretrained(model)
-    hf_model = GPT2LMHeadModel.from_pretrained(model)
+    hf_model = AutoModelForCausalLM.from_pretrained(model, dtype=torch.float32).to(device)
     hf_model.eval()
 
     outputs = []
     for prompt in PROMPTS:
-        input_ids = hf_tokenizer.encode(prompt, return_tensors="pt")
+        input_ids = hf_tokenizer.encode(prompt, return_tensors="pt").to(device)
         with torch.no_grad():
             output_ids = hf_model.generate(
                 input_ids,
@@ -80,7 +81,7 @@ def eval_correctness(
     model: str = "gpt2",
     update_golden: bool = False,
 ) -> dict:
-    golden_path = GOLDEN_DIR / f"{model}.json"
+    golden_path = GOLDEN_DIR / f"{model.replace('/', '-')}.json"
     golden_exists = golden_path.exists()
 
     if update_golden or not golden_exists:

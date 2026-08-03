@@ -1,0 +1,18 @@
+{
+  "model": "meta-llama/Llama-3.2-1B",
+  "reference_model": "transformers",
+  "prompts": [
+    "The capital of France is",
+    "Once upon a time",
+    "The meaning of life is",
+    "In the beginning",
+    "Hello, how are"
+  ],
+  "outputs": [
+    "<|begin_of_text|>The capital of France is Paris. It is the most populous city in France and the country’s capital and largest city. Paris is the most populous urban area in the European Union and the world’s 4th most populous urban area with 12.2 million inhabitants. The",
+    "<|begin_of_text|>Once upon a time, there was a man who was very rich. He had a lot of money, and he was very happy with his life. But one day, he decided to take a trip to the city. He was going to visit his friends and see what",
+    "<|begin_of_text|>The meaning of life is to find your passion and to live it. I am passionate about helping people find their passion and live it. I am passionate about helping people find their passion and live it. I am passionate about helping people find their passion and live it. I am",
+    "<|begin_of_text|>In the beginning, there was a man named John. He was a carpenter, and he lived in the town of Nazareth. He had a wife named Mary, and they had a baby boy named Jesus. Jesus was the son of God, and he was",
+    "<|begin_of_text|>Hello, how are you? I am a 22 year old girl from the Netherlands. I am a student and I am currently studying for my bachelor in Business Administration. I am a very outgoing person and I love to meet new people. I am very friendly and I"
+  ]
+}
