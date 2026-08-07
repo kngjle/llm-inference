@@ -57,23 +57,11 @@ class LLM:
         max_seq_len = self.model.config.get("n_positions", self.model.config.get("max_position_embeddings", 2048))
         stop_strings = self._normalize_stop(stop)
 
-        for _ in range(max_tokens):
-            x = torch.tensor([input_ids[-max_seq_len:]], device=self.device)
-            with torch.no_grad():
-                logits = self.model(x)
-            logits = logits[0, -1]
-
-            next_id = self._sample(logits, temperature, top_k, top_p)
-            input_ids.append(next_id)
-
-            if next_id == self.tokenizer.eos_token_id:
+        for tok in self._iter_tokens(input_ids, max_seq_len, max_tokens, temperature, top_k, top_p):
+            if tok == self.tokenizer.eos_token_id:
                 break
-
-            if stop_strings:
-                decoded = self.tokenizer.decode(input_ids)
-                for s in stop_strings:
-                    if s in decoded:
-                        return self.tokenizer.decode(input_ids)
+            if stop_strings and any(s in self.tokenizer.decode(input_ids) for s in stop_strings):
+                break
 
         return self.tokenizer.decode(input_ids)
 
@@ -91,28 +79,49 @@ class LLM:
         stop_strings = self._normalize_stop(stop)
         all_ids = input_ids.copy()
 
-        for _ in range(max_tokens):
-            x = torch.tensor([all_ids[-max_seq_len:]], device=self.device)
-            with torch.no_grad():
-                logits = self.model(x)
-            logits = logits[0, -1]
-
-            next_id = self._sample(logits, temperature, top_k, top_p)
-            all_ids.append(next_id)
-
+        for tok in self._iter_tokens(all_ids, max_seq_len, max_tokens, temperature, top_k, top_p):
             decoded_before = self.tokenizer.decode(all_ids[:-1])
             decoded_now = self.tokenizer.decode(all_ids)
             delta = decoded_now[len(decoded_before):]
 
-            if stop_strings:
-                for s in stop_strings:
-                    if s in decoded_now:
-                        return
+            if stop_strings and any(s in decoded_now for s in stop_strings):
+                return
 
             yield delta
 
-            if next_id == self.tokenizer.eos_token_id:
+            if tok == self.tokenizer.eos_token_id:
                 return
+
+    def _iter_tokens(
+        self,
+        ids: list[int],
+        max_seq_len: int,
+        max_tokens: int,
+        temperature: float,
+        top_k: int | None,
+        top_p: float | None,
+    ) -> Generator[int, None, None]:
+        use_cache = hasattr(self.model, "new_cache") and len(ids) + max_tokens < max_seq_len
+        cache = self.model.new_cache(min(max_seq_len, len(ids) + max_tokens + 1)) if use_cache else None
+
+        for step in range(max_tokens):
+            with torch.no_grad():
+                if use_cache and step > 0:
+                    logits = self.model(
+                        torch.tensor([[ids[-1]]], device=self.device),
+                        start_pos=len(ids) - 1, cache=cache,
+                    )
+                elif use_cache:
+                    logits = self.model(
+                        torch.tensor([ids[-max_seq_len:]], device=self.device),
+                        start_pos=0, cache=cache,
+                    )
+                else:
+                    logits = self.model(torch.tensor([ids[-max_seq_len:]], device=self.device))
+
+            tok = self._sample(logits[0, -1], temperature, top_k, top_p)
+            ids.append(tok)
+            yield tok
 
     def __call__(self, prompt: str, **kwargs) -> str:
         return self.generate(prompt, **kwargs)

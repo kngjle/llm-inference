@@ -3,6 +3,14 @@
 HuggingFace에 공개된 LLM을 직접 로드하고 실행하는 추론 엔진입니다.
 HuggingFace `transformers` 라이브러리 없이 PyTorch로 모델을 직접 구현하여 실행합니다.
 
+## 주요 기능
+
+- HuggingFace에 공개된 LLM을 transformers 없이 PyTorch로 직접 구현하여 실행
+- GPT-2, LLaMA 3.2 지원 (`config.json`의 `model_type`으로 자동 선택)
+- **KV cache**: prefill 후 decode step을 새 토큰 1개 forward로 줄여 autoregressive
+  생성을 가속. 요청 단위 캐시라 서버 동시 요청 간 간섭 없음
+- OpenAI 호환 API 서버 (채팅/스트리밍)
+
 ## 설치
 
 ```bash

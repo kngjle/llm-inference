@@ -52,7 +52,7 @@ User Input (CLI)              HTTP Request (Server)
 ## 컴포넌트
 
 ### llm.py
-고수준 API인 `LLM` 클래스를 제공합니다. 내부에서 config 로드, 모델 생성, 가중치 로드, 토크나이저 생성을 한 번에 처리하고 `generate()` 메서드로 자동회귀 생성 루프를 실행합니다. CLI와 Python API 모두 이 클래스를 통해 엔진을 사용합니다.
+고수준 API인 `LLM` 클래스를 제공합니다. 내부에서 config 로드, 모델 생성, 가중치 로드, 토크나이저 생성을 한 번에 처리하고 `generate()`/`generate_stream()`이 공통 생성 루프 `_iter_tokens()`로 자동회귀 생성을 수행합니다. CLI와 Python API 모두 이 클래스를 통해 엔진을 사용합니다.
 생성 시 디바이스(`device`)를 `None`으로 설정하면, Apple Silicon MPS 가용 여부에 따라 `mps` 또는 `cpu` 디바이스를 자동으로 감지하여 설정합니다.
 `config.json`의 `model_type`으로 `models/`의 `MODEL_REGISTRY`에서 모델 클래스를 조회하고, `AutoTokenizer.from_pretrained(repo_id)`로 토크나이저를 생성합니다.
 
@@ -84,8 +84,34 @@ HuggingFace `tokenizer_config.json`의 `chat_template` (Jinja2)을 로드하여 
 
 `models/__init__.py`의 `MODEL_REGISTRY`가 아키텍처명(`gpt2`, `llama`)을 모델 클래스에 매핑하며, `LLM`이 이를 조회합니다.
 
-- **models/gpt2.py** — GPT-2 아키텍처 (기존 `model.py`에서 이동). CausalSelfAttention, MLP, TransformerBlock, GPT2Model은 `nn.Module` 기반이며 `transformers`에 의존하지 않습니다.
-- **models/llama.py** — LLaMA 아키텍처. RMSNorm, RoPE(llama3 스케일링, transformers `rotate_half` 관례), GQA, SwiGLU, tied embedding(`logits = h @ embed_tokens.weight.T`).
+- **models/gpt2.py** — GPT-2 아키텍처 (기존 `model.py`에서 이동). CausalSelfAttention, MLP, TransformerBlock, GPT2Model은 `nn.Module` 기반이며 `transformers`에 의존하지 않습니다. KV cache를 지원하며, 학습된 위치 임베딩 `wpe`를 `start_pos`로 인덱싱합니다.
+- **models/llama.py** — LLaMA 아키텍처. RMSNorm, RoPE(llama3 스케일링, transformers `rotate_half` 관례), GQA, SwiGLU, tied embedding(`logits = h @ embed_tokens.weight.T`). KV cache를 지원하며 `new_cache(max_len)`로 호출별 캐시를 생성하고 `forward(input_ids, start_pos, cache)`로 prefill/decode를 수행합니다.
+
+### KV cache
+
+autoregressive 생성 루프에서 매 토큰마다 전체 시퀀스를 재계산하지 않도록,
+K/V를 캐시하여 decode step을 1-token forward로 줄입니다. GPT-2와 LLaMA 모두 적용됩니다.
+
+```
+LLM.generate(prompt) / generate_stream()
+  → _iter_tokens(): 캐시 생성·자동회귀 루프
+  → model.new_cache(min(max_seq_len, prompt_len + max_tokens + 1))   # 호출별 동적 할당
+  → prefill: model.forward(전체 prompt, start_pos=0, cache)          # 1회, causal mask
+  → decode 반복: model.forward(새 토큰 1개, start_pos=새 토큰 위치(시퀀스 길이-1), cache)
+      → GPT-2: wpe 위치 임베딩을 start_pos로 인덱싱, 캐시는 n_head 전체 저장
+      → LLaMA: RoPE freqs_cis[start_pos:start_pos+T], GQA 캐시는 n_kv_heads만 저장
+```
+
+- **호출별 캐시 객체**: 공통 생성 루프 `_iter_tokens`가 `model.new_cache(max_len)`으로
+  레이어별 `(k_cache, v_cache)` 텐서 리스트를 생성해 `forward(input_ids, start_pos, cache)`에 전달.
+  모델 내부 버퍼가 아니라 호출별 객체이므로 서버의 동시 요청 간 캐시 오염이 없습니다 (batch size 1 가정).
+- **동적 할당**: LLaMA 3.2는 `max_position_embeddings=131072` 전체 preallocate 시 fp32 기준
+  ~8.6GB가 되므로 `min(max_seq_len, prompt_len + max_tokens + 1)`만큼만 할당합니다.
+- **아키텍처별 위치 인코딩**: GPT-2는 `wpe`(학습된 절대 위치)를 `start_pos`로 인덱싱하고
+  캐시에 `n_head` 전체를 저장하며, LLaMA는 RoPE `freqs_cis[start_pos:start_pos+T]`로
+  인덱싱하고 GQA 캐시에는 `n_kv_heads`만 저장한 뒤 attention 시 repeat_interleave합니다.
+- **fallback**: `prompt_len + max_tokens >= max_seq_len`이면 기존(비캐시) 루프로
+  자동 전환합니다 (RoPE/wpe 인덱스·캐시 크기 초과 방지).
 
 각 모델은 `load_weights(self, repo_id)` 메서드로 HuggingFace Hub에서 `model.safetensors`를 다운로드하여 파라미터에 로드합니다 (예: GPT-2의 Conv1D → `nn.Linear` 변환). 기존 `weight_loader.py`의 로딩 로직이 모델별 메서드로 이동했습니다.
 

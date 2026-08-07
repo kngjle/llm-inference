@@ -30,7 +30,12 @@ class CausalSelfAttention(nn.Module):
         self.n_head = n_head
         self.n_embd = n_embd
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        start_pos: int = 0,
+        cache: tuple[torch.Tensor, torch.Tensor] | None = None,
+    ) -> torch.Tensor:
         B, T, C = x.shape
         qkv = self.c_attn(x)
         q, k, v = qkv.split(self.n_embd, dim=2)
@@ -39,12 +44,30 @@ class CausalSelfAttention(nn.Module):
         k = k.view(B, T, self.n_head, d_head).transpose(1, 2)
         v = v.view(B, T, self.n_head, d_head).transpose(1, 2)
 
-        att = (q @ k.transpose(-2, -1)) * (d_head ** -0.5)
-        mask = torch.tril(torch.ones(T, T, dtype=torch.bool, device=x.device))
-        mask = mask.view(1, 1, T, T)
-        att = att.masked_fill(~mask, float('-inf'))
+        if cache is not None:
+            assert B == 1, "KV cache는 batch size 1을 가정합니다"
+            k_cache, v_cache = cache
+            k_cache[:, start_pos:start_pos + T] = k[0]
+            v_cache[:, start_pos:start_pos + T] = v[0]
+            cur_len = start_pos + T
+            k_full = k_cache[:, :cur_len].unsqueeze(0)
+            v_full = v_cache[:, :cur_len].unsqueeze(0)
+        else:
+            k_full = k
+            v_full = v
+            cur_len = T
+
+        if T > 1:
+            mask = torch.tril(torch.ones(cur_len, cur_len, dtype=torch.bool, device=x.device))
+            mask = mask[-T:].view(1, 1, T, cur_len)
+        else:
+            mask = None
+
+        att = (q @ k_full.transpose(-2, -1)) * (d_head ** -0.5)
+        if mask is not None:
+            att = att.masked_fill(~mask, float('-inf'))
         att = F.softmax(att, dim=-1)
-        y = att @ v
+        y = att @ v_full
         y = y.transpose(1, 2).contiguous().view(B, T, C)
         y = self.c_proj(y)
         return y
@@ -73,8 +96,13 @@ class TransformerBlock(nn.Module):
         self.ln_2 = LayerNorm(n_embd, eps)
         self.mlp = MLP(n_embd)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x + self.attn(self.ln_1(x))
+    def forward(
+        self,
+        x: torch.Tensor,
+        start_pos: int = 0,
+        cache: tuple[torch.Tensor, torch.Tensor] | None = None,
+    ) -> torch.Tensor:
+        x = x + self.attn(self.ln_1(x), start_pos, cache)
         x = x + self.mlp(self.ln_2(x))
         return x
 
@@ -109,22 +137,44 @@ class GPT2Model(nn.Module):
             elif isinstance(module, nn.Embedding):
                 torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
-    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        start_pos: int = 0,
+        cache: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
+    ) -> torch.Tensor:
         B, T = input_ids.shape
         n_positions = self.config["n_positions"]
-        assert T <= n_positions, (
-            f"Sequence length {T} exceeds max position {n_positions}"
+        assert start_pos + T <= n_positions, (
+            f"Sequence position {start_pos}+{T} exceeds max position {n_positions}"
         )
-        pos = torch.arange(0, T, dtype=torch.long, device=input_ids.device)
+        pos = torch.arange(start_pos, start_pos + T, dtype=torch.long, device=input_ids.device)
         pos = pos.unsqueeze(0).expand(B, -1)
         tok_emb = self.wte(input_ids)
         pos_emb = self.wpe(pos)
         x = tok_emb + pos_emb
-        for block in self.h:
-            x = block(x)
+        if cache is None:
+            for block in self.h:
+                x = block(x)
+        else:
+            for block, block_cache in zip(self.h, cache):
+                x = block(x, start_pos, block_cache)
         x = self.ln_f(x)
         logits = x @ self.wte.weight.T
         return logits
+
+    def new_cache(self, max_len: int) -> list[tuple[torch.Tensor, torch.Tensor]]:
+        device = self.wte.weight.device
+        dtype = self.wte.weight.dtype
+        cache = []
+        for block in self.h:
+            n_head = block.attn.n_head
+            d_head = block.attn.n_embd // block.attn.n_head
+            cache.append((
+                torch.zeros(n_head, max_len, d_head, device=device, dtype=dtype),
+                torch.zeros(n_head, max_len, d_head, device=device, dtype=dtype),
+            ))
+        return cache
 
     def load_weights(self, repo_id: str):
         repo_id = resolve_repo_id(repo_id)
